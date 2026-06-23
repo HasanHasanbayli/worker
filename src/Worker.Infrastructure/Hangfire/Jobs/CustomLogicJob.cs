@@ -19,7 +19,7 @@ public class CustomLogicJob(IJobStateService jobStateService, CalculateRetryPoli
         var isActive = await jobStateService.IsActiveAsync(JobId, cancellationToken);
         if (!isActive) return;
 
-        service.Foo();
+        service.Calculate();
 
         Console.WriteLine("Custom logic job recurring at: " + DateTime.Now);
     }

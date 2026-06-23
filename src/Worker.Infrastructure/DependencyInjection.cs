@@ -73,6 +73,7 @@ public static class DependencyInjection
 
         // Infrastructure services
         services.AddScoped<HangfireRecurringJobScheduler>();
+        services.AddScoped<RecurringJobDispatcher>();
         services.AddScoped<IJobStateService, SqlJobStateService>();
 
         return services;

@@ -41,33 +41,26 @@ internal sealed class SqlSession(SqlConnection connection) : ISqlSession
         bool useTransaction = true,
         CancellationToken ct = default)
     {
-        try
+        await using var command = CreateCommand(sql, parameters, useTransaction);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+
+        List<Dictionary<string, object?>> results = [];
+        while (await reader.ReadAsync(ct))
         {
-            await using var command = CreateCommand(sql, parameters, useTransaction);
-            await using var reader = await command.ExecuteReaderAsync(ct);
+            Dictionary<string, object?> row = new(reader.FieldCount);
 
-            List<Dictionary<string, object?>> results = [];
-            while (await reader.ReadAsync(ct))
+            for (int i = 0; i < reader.FieldCount; i++)
             {
-                Dictionary<string, object?> row = new(reader.FieldCount);
+                string name = reader.GetName(i);
+                object value = reader.GetValue(i);
 
-                for (int i = 0; i < reader.FieldCount; i++)
-                {
-                    string name = reader.GetName(i);
-                    object value = reader.GetValue(i);
-
-                    row[name] = value == DBNull.Value ? null : value;
-                }
-
-                results.Add(row);
+                row[name] = value == DBNull.Value ? null : value;
             }
 
-            return results;
+            results.Add(row);
         }
-        catch
-        {
-            return [];
-        }
+
+        return results;
     }
 
     public async Task BeginTransactionAsync(CancellationToken ct = default)
