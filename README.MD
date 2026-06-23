@@ -141,9 +141,27 @@ Configuration is provided via `appsettings.json` and environment variables.
 {
   "ConnectionStrings": {
     "HangfireConnection": "Server=localhost;Database=WorkerDb;Trusted_Connection=True;"
+  },
+  "Hangfire": {
+    "TimeZoneId": "Asia/Baku"
   }
 }
 ```
+
+`Hangfire:TimeZoneId` controls the time zone used when evaluating cron schedules.
+Use an IANA id such as `Asia/Baku` or `UTC`; if it cannot be resolved the scheduler
+falls back to UTC.
+
+> **Secrets:** the connection string in `appsettings.json` is a local development
+> default only. For real environments provide it via environment variables or
+> user-secrets (e.g. `ConnectionStrings__HangfireConnection`) rather than committing
+> credentials.
+
+### Hangfire dashboard
+
+The dashboard is mounted at `/hangfire` and, by default, is only reachable in the
+`Development` environment (see `HangfireDashboardAuthorizationFilter`). Wire up real
+authentication before exposing it elsewhere.
 
 ---
 
@@ -151,13 +169,16 @@ Configuration is provided via `appsettings.json` and environment variables.
 
 ### Defining a job
 
-Jobs live in `Worker.Application` and contain **business logic only**.
+Jobs implement the `IRecurringJob` contract from `Worker.Application` and live in
+`Worker.Infrastructure/Hangfire/Jobs`. The contract itself is framework-agnostic,
+so job logic stays testable in isolation. `Cron` is an array, so a single job can
+be scheduled on multiple expressions.
 
 ```csharp
 public sealed class SmsJob : IRecurringJob
 {
-    public string JobId => "sms-job";
-    public string Cron => "* * * * *";
+    public string JobId => "sms-recurring-job";
+    public string[] Cron => [CronExpression.DailyAt0200];
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
@@ -166,9 +187,9 @@ public sealed class SmsJob : IRecurringJob
 }
 ```
 
-* No Hangfire references
-* No SQL references
-* Fully testable in isolation
+* Depends only on `Worker.Application` abstractions
+* No direct Hangfire or SQL references in the job logic
+* Scheduled through a single `RecurringJobDispatcher` that resolves each job by `JobId`
 
 ---
 
@@ -193,15 +214,21 @@ public sealed class HangfireRecurringJobScheduler
 
 ## Job state management
 
-Job execution can be enabled or disabled at runtime using a database-backed state.
+Job execution can be enabled or disabled at runtime using a database-backed state
+(`Hangfire.RecurringJobState`). Each job checks its state at the start of every run
+and returns early when inactive. Jobs are seeded as **disabled** by default.
 
-```csharp
-IJobStateService
+State is exposed both through the `IJobStateService` abstraction and over HTTP:
+
+```text
+GET  /jobs                  # list all jobs and their state
+POST /jobs/{jobId}/enable   # enable a job
+POST /jobs/{jobId}/disable  # disable a job
 ```
 
 This allows:
 
-* Disabling jobs without redeploying
+* Enabling/disabling jobs without redeploying
 * Centralized operational control
 * Future support for feature flags or tenants
 
